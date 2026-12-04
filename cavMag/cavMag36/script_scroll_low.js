@@ -1,963 +1,1222 @@
 /* Re-use of this code on stories not produced by Harpoon Productions is not permitted */
 
 (function () {
-  console.log("CavMag contents navigation");
 
-  let currentPageIndex = null;
+    "use strict";
 
-  var logoUrl =
-    "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag35/cavmag_logo_edition35.jpg";
-
-  var logoUrlInner =
-    "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag35/cavmag_wide_edition35.png";
-
-  /* =========================================
-     FIND RELATED STORIES
-     ========================================= */
-
-  function getContentsSection() {
-    const sections = document.querySelectorAll(
-      ".Theme-RelatedStoriesSection"
-    );
-
-    return sections[sections.length - 1] || null;
-  }
-
-  function getContentsList(section) {
-    if (!section) return null;
-
-    return Array.from(
-      section.querySelectorAll(".related-stories-list ul")
-    ).find(
-      list => list.querySelector("a.related-story-card[href]")
-    ) || null;
-  }
-
-  /* =========================================
-     NORMALISE URLS
-     ========================================= */
-
-  function normaliseUrl(url) {
-    const parsed = new URL(url, window.location.href);
-
-    return parsed.origin + parsed.pathname
-      .replace(/\/index\.html$/i, "")
-      .replace(/\/+$/, "");
-  }
-
-  /* =========================================
-     EXTRACT CONTENTS LINKS
-     ========================================= */
-
-  function extractLinks(list) {
-    const currentUrl = normaliseUrl(window.location.href);
-
-    const links = Array.from(
-      list.querySelectorAll("a.related-story-card[href]")
-    )
-      .filter(card => card.getAttribute("href").trim())
-      .map(card => ({
-        href: card.getAttribute("href"),
-        label: (
-          card.querySelector(".related-story-title") || card
-        ).textContent.trim(),
-        current: normaliseUrl(card.href) === currentUrl
-      }));
-
-    const index = links.findIndex(link => link.current);
-
-    currentPageIndex = Math.max(0, index);
-
-    return links;
-  }
-
-  /* =========================================
-     FETCH STORY IMAGES
-     ========================================= */
-
-  function fetchSrcset(url) {
-    return fetch(url)
-      .then(response => {
-        if (!response.ok) {
-          throw new Error("Network response was not ok");
-        }
-
-        return response.text();
-      })
-      .then(html => {
-        const parser = new DOMParser();
-
-        const doc = parser.parseFromString(
-          html,
-          "text/html"
-        );
-
-        const imageElement = doc.querySelector(
-          ".Theme-TitleSection .Theme-BackgroundMedia .Theme-Item-InstantImage source"
-        );
-
-        const srcset = imageElement
-          ? imageElement.getAttribute("srcset")
-          : null;
-
-        return srcset;
-      })
-      .catch(error => {
-        console.error("Error fetching srcset:", error);
-        return null;
-      });
-  }
-
-  function createImageElement(srcset) {
-    const imgDiv = document.createElement("div");
-
-    imgDiv.classList.add("image_div");
-
-    const img = new Image();
-
-    img.onload = () => {
-      imgDiv.style.opacity = "1";
-    };
-
-    img.srcset = srcset;
-
-    imgDiv.appendChild(img);
-
-    return imgDiv;
-  }
-
-  /* =========================================
-     PREVIOUS / NEXT BUTTONS
-     ========================================= */
-
-  function createButtonWithImage(
-    text,
-    url,
-    isPrevious,
-    hide
-  ) {
-    const buttonContainer = document.createElement("a");
-    const button = document.createElement("div");
-    const arrow = document.createElement("div");
-
-    buttonContainer.classList.add("button_container");
-
-    if (isPrevious) {
-      buttonContainer.classList.add("prev");
-      buttonContainer.setAttribute("tabindex", "1");
-
-      if (!hide) {
-        buttonContainer.setAttribute(
-          "aria-label",
-          "Link To Previous Story"
-        );
-      }
-
-      if (url) {
-        let touchstartX = 0;
-        let touchstartY = 0;
-        let touchendX = 0;
-        let touchendY = 0;
-
-        const minSwipeDistance = 75;
-        const maxVerticalDistance = 100;
-
-        document.body.addEventListener(
-          "touchstart",
-          e => {
-            touchstartX = e.changedTouches[0].screenX;
-            touchstartY = e.changedTouches[0].screenY;
-          },
-          { passive: true }
-        );
-
-        document.body.addEventListener(
-          "touchend",
-          e => {
-            touchendX = e.changedTouches[0].screenX;
-            touchendY = e.changedTouches[0].screenY;
-
-            let horizontalDistance =
-              touchendX - touchstartX;
-
-            let verticalDistance = Math.abs(
-              touchendY - touchstartY
-            );
-
-            if (
-              !e.target.closest(".Theme-RelatedStories") &&
-              horizontalDistance > minSwipeDistance &&
-              verticalDistance < maxVerticalDistance
-            ) {
-              window.location.href = url;
-            }
-
-            touchstartX = 0;
-            touchstartY = 0;
-            touchendX = 0;
-            touchendY = 0;
-          },
-          { passive: true }
-        );
-      }
-
-    } else {
-
-      buttonContainer.classList.add("next");
-      buttonContainer.setAttribute("tabindex", "2");
-
-      if (!hide) {
-        buttonContainer.setAttribute(
-          "aria-label",
-          "Link To Next Story"
-        );
-      }
-
-      if (url) {
-        let touchstartX = 0;
-        let touchstartY = 0;
-        let touchendX = 0;
-        let touchendY = 0;
-
-        const minSwipeDistance = 75;
-        const maxVerticalDistance = 100;
-
-        document.body.addEventListener(
-          "touchstart",
-          e => {
-            touchstartX = e.changedTouches[0].screenX;
-            touchstartY = e.changedTouches[0].screenY;
-          },
-          { passive: true }
-        );
-
-        document.body.addEventListener(
-          "touchend",
-          e => {
-            touchendX = e.changedTouches[0].screenX;
-            touchendY = e.changedTouches[0].screenY;
-
-            let horizontalDistance =
-              touchstartX - touchendX;
-
-            let verticalDistance = Math.abs(
-              touchendY - touchstartY
-            );
-
-            if (
-              !e.target.closest(".Theme-RelatedStories") &&
-              horizontalDistance > minSwipeDistance &&
-              verticalDistance < maxVerticalDistance
-            ) {
-              window.location.href = url;
-            }
-
-            touchstartX = 0;
-            touchstartY = 0;
-            touchendX = 0;
-            touchendY = 0;
-          },
-          { passive: true }
-        );
-      }
-    }
-
-    if (hide) {
-      buttonContainer.classList.add("hide");
-      buttonContainer.setAttribute("tabindex", "-1");
-    }
-
-    button.classList.add("button");
-    arrow.classList.add("arrow");
-
-    arrow.innerHTML = isPrevious
-      ? "&#8592;"
-      : "&#8594;";
-
-    button.textContent =
-      text &&
-      text.replace(
-        /\b(\w)(\w*)/g,
-        function (_, firstLetter, restOfString) {
-          return (
-            firstLetter.toUpperCase() +
-            restOfString.toLowerCase()
-          );
-        }
-      );
-
-    buttonContainer.appendChild(button);
-    buttonContainer.appendChild(arrow);
-
-    if (url) {
-      buttonContainer.setAttribute("href", url);
-
-      fetchSrcset(url).then(srcset => {
-        if (srcset) {
-          const imgDiv = createImageElement(srcset);
-          buttonContainer.appendChild(imgDiv);
-        }
-      });
-    }
-
-    return buttonContainer;
-  }
-
-  /* =========================================
-     RENDER BOTTOM NAVIGATION
-     ========================================= */
-
-  function renderCustomNavigation(links) {
-    console.log("Completed contents list:", links);
-
-    const currentIndex = links.findIndex(
-      link => link.current
-    );
-
-    document.body.classList.add("custom-nav-hidden");
-
-    const navContainer = document.createElement("div");
-
-    navContainer.classList.add("nav_container");
-
-    /* Previous button */
-
-    const prevUrl =
-      currentIndex > 0
-        ? links[currentIndex - 1].href
-        : null;
-
-    const prevText =
-      currentIndex > 0 ? "Previous" : null;
-
-    const prevButton = createButtonWithImage(
-      prevText,
-      prevUrl,
-      true,
-      currentIndex <= 0
-    );
-
-    navContainer.appendChild(prevButton);
-
-    /* Contents button */
-
-    const middleLogoContainer =
-      document.createElement("div");
-
-    const middleLogo = document.createElement("img");
-
-    const contentsLabel = document.createElement("p");
-
-    contentsLabel.classList.add("contents-label");
-    contentsLabel.innerText = "Contents";
-
-    middleLogo.setAttribute("src", logoUrl);
-    middleLogo.classList.add("edition-logo");
-
-    middleLogoContainer.classList.add(
-      "button_container",
-      "contents"
-    );
-
-    middleLogoContainer.appendChild(middleLogo);
-    middleLogoContainer.appendChild(contentsLabel);
-
-    navContainer.appendChild(middleLogoContainer);
-
-    middleLogoContainer.addEventListener("click", () => {
-      document.body.classList.add(
-        "show-custom-mini-nav"
-      );
-
-      const miniNavCurrentLink = document.querySelector(
-        ".show-custom-mini-nav .current-link"
-      );
-
-      if (miniNavCurrentLink) {
-        miniNavCurrentLink.scrollIntoView({
-          block: "start"
-        });
-      }
-
-      document.body.classList.remove("scroll-up");
-    });
-
-    /* Next button */
-
-    const nextUrl =
-      currentIndex < links.length - 1
-        ? links[currentIndex + 1].href
-        : null;
-
-    const nextText =
-      currentIndex < links.length - 1
-        ? "Next"
-        : null;
-
-    const nextButton = createButtonWithImage(
-      nextText,
-      nextUrl,
-      false,
-      currentIndex === links.length - 1
-    );
-
-    navContainer.appendChild(nextButton);
-
-    document.body.appendChild(navContainer);
+    console.log("CavMag 36 contents navigation");
 
     /* =========================================
-       SLIDE-UP CONTENTS PANEL
+       CONFIGURATION
        ========================================= */
 
-    const customMiniNavContainer =
-      document.createElement("div");
+    /* New CavMag 36 Contents button image */
 
-    customMiniNavContainer.classList.add(
-      "custom-min-nav-container"
+    const logoUrl =
+        "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag36/cavmag_logo_edition36.png";
+
+    /* Original wide logo for expanded panel */
+
+    const logoUrlInner =
+        "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag35/cavmag_wide_edition35.png";
+
+    let currentPageIndex = -1;
+    let gliderInstance = null;
+    let splideInstance = null;
+    let contentsButton = null;
+    let contentsPanel = null;
+    let panelOpen = false;
+    let initialised = false;
+
+    const desktopMedia = window.matchMedia(
+        "(min-width: 800px)"
     );
 
-    /* Inner logo */
+    /* =========================================
+       FIND RELATED STORIES
+       ========================================= */
 
-    const innerLogoAnchor = document.createElement("a");
+    function getContentsSection() {
 
-    innerLogoAnchor.setAttribute(
-      "href",
-      links[0].href
-    );
+        const sections = document.querySelectorAll(
+            ".Theme-RelatedStoriesSection:not(.cavmag-contents-section)"
+        );
 
-    const innerLogoContainer =
-      document.createElement("div");
+        return sections[sections.length - 1] || null;
 
-    const innerLogo = document.createElement("img");
+    }
 
-    innerLogo.setAttribute("src", logoUrlInner);
-    innerLogo.classList.add("edition-logo-inner");
+    function getContentsList(section) {
 
-    innerLogoContainer.classList.add(
-      "inner-logo-container"
-    );
+        if (!section) return null;
 
-    innerLogoContainer.appendChild(innerLogo);
-    innerLogoAnchor.appendChild(innerLogoContainer);
+        return Array.from(
+            section.querySelectorAll("ul")
+        ).find(list =>
+            list.querySelector(
+                "a.related-story-card[href]"
+            )
+        ) || null;
 
-    customMiniNavContainer.appendChild(
-      innerLogoAnchor
-    );
+    }
 
-    customMiniNavContainer.addEventListener(
-      "click",
-      () => {
-        document.body.classList.remove("scroll-up");
-      }
-    );
+    /* =========================================
+       NORMALISE URLS
+       ========================================= */
 
-    document.body.appendChild(customMiniNavContainer);
+    function normaliseUrl(url) {
 
-    /* Close contents when clicking outside */
+        try {
 
-    document.body.addEventListener(
-      "click",
-      function (event) {
+            const parsed = new URL(
+                url,
+                window.location.href
+            );
 
-        function hasClassInParents(
-          element,
-          className
-        ) {
-          while (element) {
-            if (
-              element.classList &&
-              element.classList.contains(className)
-            ) {
-              return true;
-            }
+            return parsed.origin +
+                parsed.pathname
+                    .replace(/\/index\.html$/i, "")
+                    .replace(/\/+$/, "");
 
-            element = element.parentElement;
-          }
+        } catch (error) {
 
-          return false;
+            return url;
+
         }
 
-        const isCustomNavContainer =
-          hasClassInParents(
-            event.target,
-            "custom-min-nav-container"
-          );
+    }
 
-        const isButtonContainer =
-          hasClassInParents(
-            event.target,
-            "button_container"
-          );
+    /* =========================================
+       EXTRACT ARTICLE LINKS
+       ========================================= */
 
-        if (
-          !isCustomNavContainer &&
-          !isButtonContainer &&
-          !event.target.closest(".Theme-RelatedStories")
-        ) {
-          document.body.classList.remove(
-            "show-custom-mini-nav",
-            "tab_container",
-            "tab_options"
-          );
+    function extractLinks(list) {
+
+        const currentUrl = normaliseUrl(
+            window.location.href
+        );
+
+        const links = Array.from(
+            list.querySelectorAll(
+                "a.related-story-card[href]"
+            )
+        )
+        .filter(card =>
+            card.getAttribute("href").trim()
+        )
+        .map(card => ({
+
+            href: card.href,
+
+            label: (
+                card.querySelector(
+                    ".related-story-title"
+                ) || card
+            ).textContent.trim(),
+
+            current:
+                normaliseUrl(card.href) === currentUrl
+
+        }));
+
+        currentPageIndex = links.findIndex(
+            link => link.current
+        );
+
+        return links;
+
+    }
+
+    /* =========================================
+       PREVIOUS / NEXT BUTTONS
+       ========================================= */
+
+    function createNavigationButton(
+        text,
+        url,
+        isPrevious
+    ) {
+
+        const buttonContainer =
+            document.createElement("a");
+
+        buttonContainer.classList.add(
+            "button_container",
+            isPrevious ? "prev" : "next"
+        );
+
+        const button = document.createElement("div");
+
+        button.className = "button";
+        button.textContent = text;
+
+        const arrow = document.createElement("div");
+
+        arrow.className = "arrow";
+
+        arrow.textContent =
+            isPrevious ? "←" : "→";
+
+        arrow.setAttribute("aria-hidden", "true");
+
+        buttonContainer.appendChild(button);
+        buttonContainer.appendChild(arrow);
+
+        if (url) {
+
+            buttonContainer.href = url;
+
+            buttonContainer.setAttribute(
+                "aria-label",
+                isPrevious
+                    ? "Previous article"
+                    : "Next article"
+            );
+
+        } else {
+
+            buttonContainer.classList.add("hide");
+
+            buttonContainer.setAttribute(
+                "tabindex",
+                "-1"
+            );
+
+            buttonContainer.setAttribute(
+                "aria-hidden",
+                "true"
+            );
+
         }
-      }
-    );
-  }
 
-  /* =========================================
-     SHOW / HIDE NAVIGATION ON SCROLL
-     ========================================= */
+        return buttonContainer;
 
-  let lastScrollTop = 0;
+    }
 
-  window.addEventListener(
-    "scroll",
-    () => {
-      const currentScrollTop =
-        window.pageYOffset ||
-        document.documentElement.scrollTop;
+    /* =========================================
+       OPEN CONTENTS PANEL
+       ========================================= */
 
-      if (currentScrollTop > lastScrollTop) {
+    function openContents() {
 
-        if (currentScrollTop > 150) {
-          document.body.classList.add(
-            "custom-nav-hidden"
-          );
+        if (!contentsPanel) return;
 
-          document.body.classList.remove(
-            "show-custom-mini-nav",
-            "tab_container",
-            "tab_options"
-          );
-        }
+        panelOpen = true;
 
-      } else {
+        document.body.classList.add(
+            "show-custom-mini-nav"
+        );
 
         document.body.classList.remove(
-          "custom-nav-hidden"
+            "scroll-up"
         );
 
-        document.body.classList.add("scroll-up");
-      }
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "true"
+        );
 
-      lastScrollTop =
-        currentScrollTop <= 0
-          ? 0
-          : currentScrollTop;
-    },
-    { passive: true }
-  );
+        contentsPanel.removeAttribute("inert");
 
-  /* =========================================
-     INITIALISE RELATED STORIES CONTENTS
-     ========================================= */
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "false"
+        );
 
-  function initContents() {
+        requestAnimationFrame(() => {
 
-    let completed = false;
+            initialiseVisibleCarousel();
 
-    /* =========================================
-       SPLIDE CAROUSEL
-       ========================================= */
+            contentsPanel.querySelector(
+                ".cavmag-contents-close"
+            )?.focus({ preventScroll: true });
 
-    const initializeCarousel = list => {
+        });
 
-      const clonedSlides = list.cloneNode(true);
-      const parent = list.parentNode;
-
-      if (typeof Glider === "function") {
-        initializeCarousel2(parent, clonedSlides);
-      }
-
-      if (typeof Splide !== "function") return;
-
-      const slides = list.querySelectorAll("li");
-
-      slides.forEach(slide => {
-        slide.classList.add("splide__slide");
-      });
-
-      const splideContainer =
-        document.createElement("div");
-
-      splideContainer.classList.add("splide");
-
-      const track = document.createElement("div");
-
-      track.classList.add("splide__track");
-
-      list.classList.add("splide__list");
-
-      parent.insertBefore(splideContainer, list);
-
-      splideContainer.appendChild(track);
-      track.appendChild(list);
-
-      console.log(
-        "Current Page Index:",
-        currentPageIndex
-      );
-
-      new Splide(splideContainer, {
-        type: "loop",
-        perPage: 1,
-        perMove: 1,
-        gap: "1rem",
-        pagination: true,
-        arrows: true,
-        start: currentPageIndex
-      }).mount();
-    };
+    }
 
     /* =========================================
-       GLIDER CAROUSEL
+       CLOSE CONTENTS PANEL
        ========================================= */
 
-    const initializeCarousel2 = (parent, list) => {
+    function closeContents(restoreFocus = false) {
 
-      const gliderContain =
-        document.createElement("div");
+        if (!contentsPanel) return;
 
-      gliderContain.classList.add("glider-contain");
+        panelOpen = false;
 
-      list.classList.add("glider");
+        document.body.classList.remove(
+            "show-custom-mini-nav",
+            "tab_options",
+            "tab_container"
+        );
 
-      gliderContain.appendChild(list);
-      parent.appendChild(gliderContain);
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "false"
+        );
 
-      /* Previous arrow */
+        if (restoreFocus) {
 
-      const prevArrow = document.createElement("button");
+            document.body.classList.remove(
+                "custom-nav-hidden"
+            );
 
-      prevArrow.setAttribute("aria-label", "Previous");
-      prevArrow.classList.add("glider-prev");
-      prevArrow.textContent = "«";
+            contentsButton.focus({
+                preventScroll: true
+            });
 
-      /* Next arrow */
+        } else if (
+            contentsPanel.contains(document.activeElement)
+        ) {
 
-      const nextArrow = document.createElement("button");
+            document.activeElement.blur();
 
-      nextArrow.setAttribute("aria-label", "Next");
-      nextArrow.classList.add("glider-next");
-      nextArrow.textContent = "»";
-
-      /* Pagination */
-
-      const dots = document.createElement("div");
-
-      dots.classList.add("dots");
-      dots.setAttribute("role", "tablist");
-
-      gliderContain.appendChild(prevArrow);
-      gliderContain.appendChild(nextArrow);
-      gliderContain.appendChild(dots);
-
-      const links = list.querySelectorAll("li a");
-
-      links.forEach((element, i) => {
-        element.setAttribute("tabindex", i + 4);
-      });
-
-      new Glider(list, {
-        slidesToShow: "auto",
-        type: "carousel",
-        slidesToScroll: 1,
-        itemWidth: 250,
-        draggable: true,
-
-        arrows: {
-          prev: prevArrow,
-          next: nextArrow
-        },
-
-        dots: dots,
-        scrollLock: true,
-        scrollLockDelay: 150,
-        startAt: currentPageIndex,
-        gap: 92,
-        dragVelocity: 1,
-        duration: 0.5
-      });
-
-      /* Hide dots if only one page */
-
-      function checkDotsVisibility() {
-        const dotsContainer =
-          document.querySelector(".glider-dots");
-
-        if (dotsContainer) {
-          dotsContainer.style.display =
-            dotsContainer.children.length <= 1
-              ? "none"
-              : "";
         }
-      }
 
-      function debounce(func, wait, immediate) {
-        let timeout;
+        contentsPanel.setAttribute(
+            "inert",
+            ""
+        );
 
-        return function () {
-          const context = this;
-          const args = arguments;
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "true"
+        );
 
-          const later = function () {
-            timeout = null;
+    }
 
-            if (!immediate) {
-              func.apply(context, args);
+    /* =========================================
+       RENDER BOTTOM NAVIGATION
+       ========================================= */
+
+    function renderCustomNavigation(links) {
+
+        document.body.classList.add(
+            "custom-nav-hidden"
+        );
+
+        const navContainer =
+            document.createElement("nav");
+
+        navContainer.className = "nav_container";
+
+        navContainer.setAttribute(
+            "aria-label",
+            "Magazine navigation"
+        );
+
+        /* Previous article */
+
+        const prevUrl =
+            currentPageIndex > 0
+                ? links[currentPageIndex - 1].href
+                : null;
+
+        const prevButton =
+            createNavigationButton(
+                "Previous",
+                prevUrl,
+                true
+            );
+
+        navContainer.appendChild(prevButton);
+
+        /* Central Contents button */
+
+        contentsButton =
+            document.createElement("button");
+
+        contentsButton.type = "button";
+
+        contentsButton.classList.add(
+            "button_container",
+            "contents"
+        );
+
+        contentsButton.setAttribute(
+            "aria-label",
+            "Open magazine contents"
+        );
+
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "false"
+        );
+
+        contentsButton.setAttribute(
+            "aria-controls",
+            "cavmag-contents-panel"
+        );
+
+        const middleLogo =
+            document.createElement("img");
+
+        middleLogo.src = logoUrl;
+        middleLogo.className = "edition-logo";
+        middleLogo.alt = "";
+
+        const contentsLabel =
+            document.createElement("span");
+
+        contentsLabel.className = "contents-label";
+        contentsLabel.textContent = "Contents";
+
+        contentsButton.appendChild(middleLogo);
+        contentsButton.appendChild(contentsLabel);
+
+        contentsButton.addEventListener(
+            "click",
+            openContents
+        );
+
+        navContainer.appendChild(contentsButton);
+
+        /* Next article */
+
+        const nextUrl =
+            currentPageIndex >= 0 &&
+            currentPageIndex < links.length - 1
+                ? links[currentPageIndex + 1].href
+                : null;
+
+        const nextButton =
+            createNavigationButton(
+                "Next",
+                nextUrl,
+                false
+            );
+
+        navContainer.appendChild(nextButton);
+
+        document.body.appendChild(navContainer);
+
+        initialiseSwipeNavigation(
+            prevUrl,
+            nextUrl
+        );
+
+    }
+
+    /* =========================================
+       CREATE CONTENTS PANEL
+       ========================================= */
+
+    function renderContentsPanel(links, list) {
+
+        contentsPanel =
+            document.createElement("div");
+
+        contentsPanel.className =
+            "custom-min-nav-container";
+
+        contentsPanel.id =
+            "cavmag-contents-panel";
+
+        contentsPanel.setAttribute(
+            "role",
+            "region"
+        );
+
+        contentsPanel.setAttribute(
+            "aria-label",
+            "Magazine contents"
+        );
+
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "true"
+        );
+
+        contentsPanel.setAttribute("inert", "");
+
+        /* =====================================
+           HEADER — ORIGINAL WIDE LOGO
+           ===================================== */
+
+        const header =
+            document.createElement("div");
+
+        header.className = "inner-logo-container";
+
+        const logoAnchor =
+            document.createElement("a");
+
+        logoAnchor.href = links[0].href;
+
+        logoAnchor.setAttribute(
+            "aria-label",
+            "Magazine cover"
+        );
+
+        const innerLogo =
+            document.createElement("img");
+
+        innerLogo.src = logoUrlInner;
+        innerLogo.className = "edition-logo-inner";
+        innerLogo.alt = "CavMag";
+
+        logoAnchor.appendChild(innerLogo);
+
+        const heading =
+            document.createElement("div");
+
+        heading.className = "cavmag-panel-heading";
+        heading.textContent = "Contents";
+
+        const closeButton =
+            document.createElement("button");
+
+        closeButton.type = "button";
+        closeButton.className = "cavmag-contents-close";
+        closeButton.textContent = "×";
+
+        closeButton.setAttribute(
+            "aria-label",
+            "Close contents"
+        );
+
+        closeButton.addEventListener(
+            "click",
+            () => closeContents(true)
+        );
+
+        header.appendChild(logoAnchor);
+        header.appendChild(heading);
+        header.appendChild(closeButton);
+
+        contentsPanel.appendChild(header);
+
+        /* =====================================
+           CAROUSEL STRUCTURE
+           ===================================== */
+
+        const section =
+            document.createElement("div");
+
+        section.classList.add(
+            "Theme-RelatedStoriesSection",
+            "cavmag-contents-section"
+        );
+
+        const layer =
+            document.createElement("div");
+
+        layer.classList.add(
+            "Theme-RelatedStories",
+            "Theme-RelatedStories--Title"
+        );
+
+        const host =
+            document.createElement("div");
+
+        host.className = "related-stories-list";
+
+        /* Desktop and mobile copies */
+
+        const desktopList = list.cloneNode(true);
+        const mobileList = list.cloneNode(true);
+
+        prepareCards(desktopList, links);
+        prepareCards(mobileList, links);
+
+        createGliderMarkup(host, desktopList);
+        createSplideMarkup(host, mobileList);
+
+        layer.appendChild(host);
+        section.appendChild(layer);
+
+        contentsPanel.appendChild(section);
+
+        document.body.appendChild(contentsPanel);
+
+    }
+
+    /* =========================================
+       PREPARE ARTICLE CARDS
+       ========================================= */
+
+    function prepareCards(list, links) {
+
+        list.removeAttribute("id");
+        list.removeAttribute("style");
+
+        list.querySelectorAll("[id]").forEach(
+            element => element.removeAttribute("id")
+        );
+
+        list.querySelectorAll("li").forEach(
+            item => {
+
+                item.removeAttribute("style");
+
             }
-          };
+        );
 
-          const callNow = immediate && !timeout;
+        const cards = list.querySelectorAll(
+            "a.related-story-card"
+        );
 
-          clearTimeout(timeout);
+        cards.forEach(card => {
 
-          timeout = setTimeout(later, wait);
+            card.removeAttribute("tabindex");
 
-          if (callNow) {
-            func.apply(context, args);
-          }
-        };
-      }
+            const link = links.find(item =>
+                normaliseUrl(item.href) ===
+                normaliseUrl(card.href)
+            );
 
-      const debouncedCheckDotsVisibility =
-        debounce(checkDotsVisibility, 250);
+            if (link?.current) {
 
-      window.addEventListener(
-        "resize",
-        debouncedCheckDotsVisibility
-      );
+                card.classList.add("current-link");
 
-      checkDotsVisibility();
-    };
+                card.setAttribute(
+                    "aria-current",
+                    "page"
+                );
+
+            }
+
+            card.querySelectorAll("img").forEach(
+                img => {
+
+                    img.loading = "eager";
+
+                }
+            );
+
+        });
+
+    }
+
+    /* =========================================
+       GLIDER MARKUP — DESKTOP
+       ========================================= */
+
+    function createGliderMarkup(parent, list) {
+
+        const container =
+            document.createElement("div");
+
+        container.className = "glider-contain";
+
+        list.className = "glider";
+
+        const prevArrow =
+            document.createElement("button");
+
+        prevArrow.type = "button";
+        prevArrow.className = "glider-prev";
+        prevArrow.textContent = "«";
+
+        prevArrow.setAttribute(
+            "aria-label",
+            "Previous contents slide"
+        );
+
+        const nextArrow =
+            document.createElement("button");
+
+        nextArrow.type = "button";
+        nextArrow.className = "glider-next";
+        nextArrow.textContent = "»";
+
+        nextArrow.setAttribute(
+            "aria-label",
+            "Next contents slide"
+        );
+
+        const dots =
+            document.createElement("div");
+
+        dots.className = "dots";
+
+        container.appendChild(list);
+        container.appendChild(prevArrow);
+        container.appendChild(nextArrow);
+        container.appendChild(dots);
+
+        parent.appendChild(container);
+
+    }
+
+    /* =========================================
+       SPLIDE MARKUP — MOBILE
+       ========================================= */
+
+    function createSplideMarkup(parent, list) {
+
+        const container =
+            document.createElement("div");
+
+        container.className = "splide";
+
+        container.setAttribute(
+            "aria-label",
+            "Magazine articles"
+        );
+
+        const track =
+            document.createElement("div");
+
+        track.className = "splide__track";
+
+        list.className = "splide__list";
+
+        list.querySelectorAll("li").forEach(
+            slide => {
+
+                slide.classList.add(
+                    "splide__slide"
+                );
+
+            }
+        );
+
+        track.appendChild(list);
+        container.appendChild(track);
+
+        parent.appendChild(container);
+
+    }
+
+    /* =========================================
+       INITIALISE VISIBLE CAROUSEL
+       ========================================= */
+
+    function initialiseVisibleCarousel() {
+
+        if (!contentsPanel || !panelOpen) return;
+
+        const startIndex = Math.max(
+            0,
+            currentPageIndex
+        );
+
+        const reducedMotion = window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+        ).matches;
+
+        /* Desktop */
+
+        if (desktopMedia.matches) {
+
+            const container =
+                contentsPanel.querySelector(
+                    ".glider-contain"
+                );
+
+            const list =
+                container.querySelector(".glider");
+
+            if (typeof Glider !== "function") {
+
+                console.warn("Glider is not loaded");
+                return;
+
+            }
+
+            if (!gliderInstance) {
+
+                gliderInstance = new Glider(list, {
+
+                    slidesToShow: 2,
+                    slidesToScroll: 1,
+                    draggable: true,
+
+                    arrows: {
+                        prev: container.querySelector(
+                            ".glider-prev"
+                        ),
+                        next: container.querySelector(
+                            ".glider-next"
+                        )
+                    },
+
+                    dots: container.querySelector(
+                        ".dots"
+                    ),
+
+                    scrollLock: true,
+                    scrollLockDelay: 150,
+                    dragVelocity: 1,
+                    duration: reducedMotion ? 0 : 0.5
+
+                });
+
+            } else {
+
+                gliderInstance.refresh(true);
+
+            }
+
+            gliderInstance.scrollItem(startIndex);
+
+        } else {
+
+            /* Mobile */
+
+            const container =
+                contentsPanel.querySelector(".splide");
+
+            if (typeof Splide !== "function") {
+
+                console.warn("Splide is not loaded");
+                return;
+
+            }
+
+            if (!splideInstance) {
+
+                splideInstance = new Splide(
+                    container,
+                    {
+
+                        type: "slide",
+                        rewind: true,
+
+                        perPage: 1,
+                        perMove: 1,
+
+                        gap: "12px",
+
+                        pagination: true,
+                        arrows: false,
+
+                        start: startIndex,
+
+                        speed: reducedMotion ? 0 : 450,
+                        drag: true,
+
+                        reducedMotion: {
+                            speed: 0,
+                            rewindSpeed: 0
+                        }
+
+                    }
+                );
+
+                splideInstance.mount();
+
+            } else {
+
+                splideInstance.refresh();
+                splideInstance.go(startIndex);
+
+            }
+
+        }
+
+    }
+
+    /* =========================================
+       REFRESH ON RESPONSIVE BREAKPOINT CHANGE
+       ========================================= */
+
+    desktopMedia.addEventListener(
+        "change",
+        () => {
+
+            if (panelOpen) {
+
+                requestAnimationFrame(
+                    initialiseVisibleCarousel
+                );
+
+            }
+
+        }
+    );
+
+    /* =========================================
+       ARTICLE SWIPE NAVIGATION
+       ========================================= */
+
+    function initialiseSwipeNavigation(
+        prevUrl,
+        nextUrl
+    ) {
+
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let validSwipe = false;
+
+        document.body.addEventListener(
+            "touchstart",
+            event => {
+
+                validSwipe = false;
+
+                if (panelOpen) return;
+
+                if (
+                    event.target.closest(
+                        ".Theme-RelatedStories, " +
+                        ".custom-min-nav-container, " +
+                        ".nav_container, " +
+                        ".glider, .splide, " +
+                        "button, a, input, textarea"
+                    )
+                ) return;
+
+                if (event.touches.length !== 1) return;
+
+                touchStartX =
+                    event.changedTouches[0].screenX;
+
+                touchStartY =
+                    event.changedTouches[0].screenY;
+
+                validSwipe = true;
+
+            },
+            { passive: true }
+        );
+
+        document.body.addEventListener(
+            "touchend",
+            event => {
+
+                if (!validSwipe || panelOpen) return;
+
+                validSwipe = false;
+
+                const distanceX =
+                    event.changedTouches[0].screenX -
+                    touchStartX;
+
+                const distanceY = Math.abs(
+                    event.changedTouches[0].screenY -
+                    touchStartY
+                );
+
+                if (distanceY > 100) return;
+
+                if (Math.abs(distanceX) < 75) return;
+
+                if (
+                    Math.abs(distanceX) <
+                    distanceY * 1.5
+                ) return;
+
+                if (distanceX > 75 && prevUrl) {
+
+                    window.location.href = prevUrl;
+
+                } else if (
+                    distanceX < -75 && nextUrl
+                ) {
+
+                    window.location.href = nextUrl;
+
+                }
+
+            },
+            { passive: true }
+        );
+
+        document.body.addEventListener(
+            "touchcancel",
+            () => {
+
+                validSwipe = false;
+
+            },
+            { passive: true }
+        );
+
+    }
+
+    /* =========================================
+       SHOW / HIDE NAVIGATION ON SCROLL
+       ========================================= */
+
+    function initialiseScrollNavigation() {
+
+        let lastScrollTop = Math.max(
+            0,
+            window.scrollY
+        );
+
+        let ticking = false;
+
+        const scrollThreshold = 5;
+
+        window.addEventListener(
+            "scroll",
+            () => {
+
+                if (ticking) return;
+
+                ticking = true;
+
+                requestAnimationFrame(() => {
+
+                    const currentScrollTop =
+                        Math.max(
+                            0,
+                            window.scrollY
+                        );
+
+                    const difference =
+                        currentScrollTop -
+                        lastScrollTop;
+
+                    if (
+                        Math.abs(difference) <
+                        scrollThreshold
+                    ) {
+
+                        ticking = false;
+                        return;
+
+                    }
+
+                    if (
+                        difference > 0 &&
+                        currentScrollTop > 150
+                    ) {
+
+                        /* Scrolling down */
+
+                        document.body.classList.add(
+                            "custom-nav-hidden"
+                        );
+
+                        document.body.classList.remove(
+                            "scroll-up"
+                        );
+
+                        if (panelOpen) {
+
+                            closeContents();
+
+                        }
+
+                    } else if (difference < 0) {
+
+                        /* Scrolling up */
+
+                        document.body.classList.remove(
+                            "custom-nav-hidden"
+                        );
+
+                        document.body.classList.add(
+                            "scroll-up"
+                        );
+
+                    }
+
+                    lastScrollTop = currentScrollTop;
+
+                    ticking = false;
+
+                });
+
+            },
+            { passive: true }
+        );
+
+    }
+
+    /* =========================================
+       CLOSE CONTENTS WHEN CLICKING OUTSIDE
+       ========================================= */
+
+    document.addEventListener(
+        "click",
+        event => {
+
+            if (!panelOpen) return;
+
+            if (
+                event.target.closest(
+                    ".custom-min-nav-container"
+                )
+            ) return;
+
+            if (
+                event.target.closest(
+                    ".nav_container"
+                )
+            ) return;
+
+            closeContents();
+
+        }
+    );
+
+    /* =========================================
+       KEYBOARD ACCESSIBILITY
+       ========================================= */
+
+    document.addEventListener(
+        "keydown",
+        event => {
+
+            if (
+                event.key === "Escape" &&
+                panelOpen
+            ) {
+
+                closeContents(true);
+
+            }
+
+        }
+    );
+
+    document.addEventListener(
+        "focusin",
+        event => {
+
+            if (
+                event.target.closest(
+                    ".nav_container"
+                )
+            ) {
+
+                if (panelOpen) {
+
+                    closeContents();
+
+                }
+
+                document.body.classList.remove(
+                    "custom-nav-hidden"
+                );
+
+                document.body.classList.add(
+                    "scroll-up"
+                );
+
+            }
+
+        }
+    );
 
     /* =========================================
        WAIT FOR SHORTHAND RELATED STORIES
        ========================================= */
 
-    function tryInitialise() {
+    function initContents() {
 
-      if (completed) return;
+        let observer;
+        let poller;
+        let timeout;
 
-      const section = getContentsSection();
-      const list = getContentsList(section);
+        function stopWatching() {
 
-      if (!list) return;
+            if (observer) observer.disconnect();
 
-      const links = extractLinks(list);
+            clearInterval(poller);
+            clearTimeout(timeout);
 
-      if (
-        !links.length ||
-        links.some(link => !link.label)
-      ) {
-        return;
-      }
-
-      completed = true;
-
-      observer.disconnect();
-      clearInterval(poller);
-
-      renderCustomNavigation(links);
-
-      const nav = document.querySelector(
-        ".custom-min-nav-container"
-      );
-
-      if (!nav) return;
-
-      /* =========================================
-         COPY RENDERED RELATED STORIES MARKUP
-         ========================================= */
-
-      const contents = section.cloneNode(false);
-
-      const layer = section.querySelector(
-        ".Theme-RelatedStories"
-      ).cloneNode(false);
-
-      const layout = section.querySelector(
-        ".Theme-RelatedStories .Layout"
-      ).cloneNode(false);
-
-      const host = section.querySelector(
-        ".related-stories-list"
-      ).cloneNode(false);
-
-      contents.appendChild(layer);
-      layer.appendChild(layout);
-      layout.appendChild(host);
-
-      contents.removeAttribute("id");
-
-      contents.classList.add(
-        "cavmag-contents-section"
-      );
-
-      const copiedList = list.cloneNode(true);
-
-      host.replaceChildren(copiedList);
-
-      /* Add Related Stories to contents panel */
-
-      nav.appendChild(contents);
-
-      /* =========================================
-         HIDE ORIGINAL RELATED STORIES SECTION
-         ========================================= */
-
-      section.style.setProperty(
-        "display",
-        "none",
-        "important"
-      );
-
-      contents.style.setProperty(
-        "display",
-        "block",
-        "important"
-      );
-
-      /* Hide original heading */
-
-      const heading = contents.querySelector(
-        ".RelatedStories-title"
-      );
-
-      if (heading) {
-        heading.style.display = "none";
-      }
-
-      /* Highlight current article */
-
-      copiedList.querySelectorAll("a").forEach(
-        (a, i) => {
-          if (links[i]?.current) {
-            a.classList.add("current-link");
-          }
         }
-      );
 
-      /* =========================================
-         INITIALISE CAROUSELS ON FIRST OPEN
-         ========================================= */
+        function tryInitialise() {
 
-      let mounted = false;
+            if (initialised) return;
 
-      document.querySelector(
-        ".nav_container .contents"
-      )?.addEventListener("click", () => {
+            const section = getContentsSection();
+            const list = getContentsList(section);
 
-        if (mounted) return;
+            if (!section || !list) return;
 
-        mounted = true;
+            const links = extractLinks(list);
 
-        requestAnimationFrame(() => {
-          initializeCarousel(copiedList);
+            if (
+                !links.length ||
+                links.some(link => !link.label)
+            ) return;
+
+            initialised = true;
+
+            stopWatching();
+
+            /* Create navigation */
+
+            renderCustomNavigation(links);
+
+            /* Create expanded contents panel */
+
+            renderContentsPanel(links, list);
+
+            /* Hide original Related Stories */
+
+            section.style.setProperty(
+                "display",
+                "none",
+                "important"
+            );
+
+            /* Activate scroll behaviour */
+
+            initialiseScrollNavigation();
+
+            console.log(
+                "CavMag 36 contents populated:",
+                links.length,
+                "articles"
+            );
+
+        }
+
+        observer = new MutationObserver(
+            tryInitialise
+        );
+
+        observer.observe(document.body, {
+
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+
+            attributeFilter: ["href"]
+
         });
-      });
 
-      console.log(
-        "CavMag contents populated:",
-        links.length
-      );
+        poller = setInterval(
+            tryInitialise,
+            250
+        );
+
+        timeout = setTimeout(() => {
+
+            stopWatching();
+
+            if (!initialised) {
+
+                console.warn(
+                    "CavMag navigation: " +
+                    "No populated Related Stories section found."
+                );
+
+            }
+
+        }, 30000);
+
+        tryInitialise();
+
     }
 
-    /* Watch for dynamically generated content */
+    /* =========================================
+       START
+       ========================================= */
 
-    const observer = new MutationObserver(
-      tryInitialise
-    );
+    if (document.readyState === "loading") {
 
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["href"]
-    });
+        document.addEventListener(
+            "DOMContentLoaded",
+            initContents,
+            { once: true }
+        );
 
-    /* Fallback polling */
+    } else {
 
-    const poller = setInterval(
-      tryInitialise,
-      250
-    );
+        initContents();
 
-    tryInitialise();
-
-    /* Stop after 30 seconds */
-
-    setTimeout(() => {
-      observer.disconnect();
-      clearInterval(poller);
-    }, 30000);
-  }
-
-  /* =========================================
-     START INITIALISATION
-     ========================================= */
-
-  if (document.readyState === "loading") {
-
-    document.addEventListener(
-      "DOMContentLoaded",
-      initContents,
-      { once: true }
-    );
-
-  } else {
-
-    initContents();
-  }
-
-  /* =========================================
-     KEYBOARD ACCESSIBILITY
-     ========================================= */
-
-  document.addEventListener("keydown", e => {
-
-    if (e.key === "Tab") {
-
-      setTimeout(() => {
-
-        if (
-          document.activeElement.closest(
-            ".custom-min-nav-container"
-          )
-        ) {
-
-          document.body.classList.add(
-            "tab_options"
-          );
-
-          document.body.classList.remove(
-            "tab_container"
-          );
-
-        } else if (
-          document.activeElement.classList.contains(
-            "button_container"
-          )
-        ) {
-
-          document.body.classList.add(
-            "tab_container"
-          );
-
-          document.body.classList.remove(
-            "tab_options"
-          );
-
-        } else {
-
-          document.body.classList.remove(
-            "tab_container",
-            "tab_options"
-          );
-        }
-
-      }, 0);
     }
-  });
 
 })();
