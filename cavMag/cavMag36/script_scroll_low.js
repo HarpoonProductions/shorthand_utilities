@@ -10,15 +10,8 @@
        CONFIGURATION
        ========================================= */
 
-    /* New CavMag 36 Contents button image */
-
     const logoUrl =
         "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag36/cavmag_logo_edition36.png";
-
-    /* Original wide logo for expanded panel */
-
-    const logoUrlInner =
-        "https://harpn.s3.eu-west-2.amazonaws.com/cavmag/cavmag35/cavmag_wide_edition35.png";
 
     let currentPageIndex = -1;
     let gliderInstance = null;
@@ -431,7 +424,7 @@
         contentsPanel.setAttribute("inert", "");
 
         /* =====================================
-           HEADER — ORIGINAL WIDE LOGO
+           HEADER — WHITE CAVMAG TEXT
            ===================================== */
 
         const header =
@@ -449,20 +442,25 @@
             "Magazine cover"
         );
 
-        const innerLogo =
-            document.createElement("img");
+        /* Live text replaces the old orange logo */
 
-        innerLogo.src = logoUrlInner;
+        const innerLogo =
+            document.createElement("span");
+
         innerLogo.className = "edition-logo-inner";
-        innerLogo.alt = "CavMag";
+        innerLogo.textContent = "CavMag";
 
         logoAnchor.appendChild(innerLogo);
+
+        /* Additional heading retained but hidden by CSS */
 
         const heading =
             document.createElement("div");
 
         heading.className = "cavmag-panel-heading";
         heading.textContent = "Contents";
+
+        /* Close button */
 
         const closeButton =
             document.createElement("button");
