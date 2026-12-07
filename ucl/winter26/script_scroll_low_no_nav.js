@@ -1,834 +1,1124 @@
-
 /* Re-use of this code on stories not produced by Harpoon Productions is not permitted */
 
-function pollForCards(list, minCount = 2, timeout = 5000, interval = 100) {
-  return new Promise((resolve, reject) => {
-    const startTime = Date.now();
-
-    const checkCards = () => {
-      const cards = list.querySelectorAll(
-        ".Theme-RelatedStoriesSection:not(.sh-more) .related-story-card"
-      );
-
-      console.log(`Found ${cards.length} cards`);
-
-      if (cards.length > minCount) {
-        console.log("Condition met! Proceeding...");
-        resolve(cards);
-      } else if (Date.now() - startTime > timeout) {
-        reject(
-          new Error(
-            `Timeout: Only found ${cards.length} cards after ${timeout}ms`
-          )
-        );
-      } else {
-        setTimeout(checkCards, interval);
-      }
-    };
-
-    checkCards();
-  });
-}
-
 (function () {
-  let currentPageIndex = null;
 
-  var logoUrl =
-    "https://harpn.s3.eu-west-2.amazonaws.com/ucl/ucl_icon.jpg";
+    "use strict";
 
-  var logoUrlInner =
-    "https://harpn.s3-eu-west-2.amazonaws.com/ucl/ucl-new.png";
+    console.log("UCL Winter 26 contents navigation");
 
-  async function extractLinks(list) {
-    const links = [];
-    const currentUrl = window.location.href;
+    /* =========================================
+       CONFIGURATION
+       ========================================= */
 
-    function getLink(node) {
-      if (node.tagName === "A") {
-        const href = node.getAttribute("href");
-        const label = node.textContent.trim();
-        let isCurrent;
+    const logoUrl =
+        "https://harpn.s3.eu-west-2.amazonaws.com/ucl/ucl_icon.jpg";
 
-        if (/preview\.shorthand\.com/.test(currentUrl)) {
-          isCurrent = href === currentUrl;
-        } else if (
-          window.location.href.split("/").length === 5 &&
-          href === "index.html"
-        ) {
-          isCurrent = true;
+    let currentPageIndex = -1;
+    let gliderInstance = null;
+    let splideInstance = null;
+    let contentsButton = null;
+    let contentsPanel = null;
+    let panelOpen = false;
+    let initialised = false;
+
+    const desktopMedia = window.matchMedia(
+        "(min-width: 800px)"
+    );
+
+    /* =========================================
+       FIND RELATED STORIES
+       ========================================= */
+
+    function getContentsSection() {
+
+        const sections = document.querySelectorAll(
+            ".Theme-RelatedStoriesSection:not(.sh-more):not(.ucl-contents-section)"
+        );
+
+        return sections[sections.length - 1] || null;
+
+    }
+
+    function getContentsList(section) {
+
+        if (!section) return null;
+
+        return Array.from(
+            section.querySelectorAll("ul")
+        ).find(list =>
+            list.querySelector(
+                "a.related-story-card[href]"
+            )
+        ) || null;
+
+    }
+
+    /* =========================================
+       NORMALISE URLS
+       ========================================= */
+
+    function normaliseUrl(url) {
+
+        try {
+
+            const parsed = new URL(
+                url,
+                window.location.href
+            );
+
+            return parsed.origin +
+                parsed.pathname
+                    .replace(/\/index\.html$/i, "")
+                    .replace(/\/+$/, "");
+
+        } catch (error) {
+
+            return url;
+
+        }
+
+    }
+
+    /* =========================================
+       EXTRACT ARTICLE LINKS
+       ========================================= */
+
+    function extractLinks(list) {
+
+        const currentUrl = normaliseUrl(
+            window.location.href
+        );
+
+        const links = Array.from(
+            list.querySelectorAll(
+                "a.related-story-card[href]"
+            )
+        )
+        .filter(card =>
+            card.getAttribute("href").trim()
+        )
+        .map(card => ({
+
+            href: card.href,
+
+            label: (
+                card.querySelector(
+                    ".related-story-title"
+                ) || card
+            ).textContent.trim(),
+
+            current:
+                normaliseUrl(card.href) === currentUrl
+
+        }));
+
+        currentPageIndex = links.findIndex(
+            link => link.current
+        );
+
+        return links;
+
+    }
+
+    /* =========================================
+       PREVIOUS / NEXT BUTTONS
+       ========================================= */
+
+    function createNavigationButton(
+        text,
+        url,
+        isPrevious
+    ) {
+
+        const buttonContainer =
+            document.createElement("a");
+
+        buttonContainer.classList.add(
+            "button_container",
+            isPrevious ? "prev" : "next"
+        );
+
+        const button = document.createElement("div");
+
+        button.className = "button";
+        button.textContent = text;
+
+        const arrow = document.createElement("div");
+
+        arrow.className = "arrow";
+
+        arrow.textContent =
+            isPrevious ? "←" : "→";
+
+        arrow.setAttribute("aria-hidden", "true");
+
+        buttonContainer.appendChild(button);
+        buttonContainer.appendChild(arrow);
+
+        if (url) {
+
+            buttonContainer.href = url;
+
+            buttonContainer.setAttribute(
+                "aria-label",
+                isPrevious
+                    ? "Previous article"
+                    : "Next article"
+            );
+
         } else {
-          const page = window.location.href.split("/")[4];
-          const hrefTest = "../../" + page + "/index.html";
-          isCurrent = href === hrefTest;
+
+            buttonContainer.classList.add("hide");
+
+            buttonContainer.setAttribute(
+                "tabindex",
+                "-1"
+            );
+
+            buttonContainer.setAttribute(
+                "aria-hidden",
+                "true"
+            );
+
         }
 
-        if (!isCurrent) {
-          const pathname = window.location.pathname;
-          const clean = pathname.replace("/summer-2026", "");
-          const check = new RegExp(clean, "gi");
-          isCurrent = clean !== "/index.html" && check.test(href);
-        }
+        return buttonContainer;
 
-        if (!isCurrent) {
-          const pathname = window.location.pathname;
-          console.log(href, pathname);
-
-          if (
-            href === "index.html" &&
-            (pathname === "/" || pathname === "/index.html")
-          ) {
-            isCurrent = true;
-          }
-        }
-
-        links.push({
-          href,
-          label,
-          current: isCurrent,
-        });
-      }
     }
 
-    await pollForCards(list);
+    /* =========================================
+       OPEN CONTENTS PANEL
+       ========================================= */
 
-    const cards = list.querySelectorAll(
-      ".Theme-RelatedStoriesSection:not(.sh-more) .related-story-card"
-    );
+    function openContents() {
 
-    console.log(cards);
+        if (!contentsPanel) return;
 
-    cards.forEach(getLink);
+        panelOpen = true;
 
-    console.log(links);
-
-    return links.map((link, i) => {
-      if (link.current) {
-        console.log("current link is", link.href);
-        currentPageIndex = i < links.length - 1 ? i : 0;
-      }
-
-      if (i !== 0) return link;
-
-      return {
-        href: link.href,
-        label: link.label,
-        current: link.current,
-      };
-    });
-  }
-
-  /* =========================================
-     LOADING SPINNER
-     ========================================= */
-
-  const createSpinner = () => {
-    const div = document.createElement("div");
-
-    div.style.width = "100%";
-    div.style.height = "100%";
-    div.style.display = "flex";
-    div.style.justifyContent = "center";
-    div.style.alignItems = "center";
-    div.className = "spinnerSVG";
-
-    const svgNS = "http://www.w3.org/2000/svg";
-
-    const svg = document.createElementNS(svgNS, "svg");
-
-    svg.setAttribute("width", "40");
-    svg.setAttribute("height", "40");
-    svg.setAttribute("viewBox", "0 0 50 50");
-
-    const circle = document.createElementNS(svgNS, "circle");
-
-    circle.setAttribute("cx", "25");
-    circle.setAttribute("cy", "25");
-    circle.setAttribute("r", "20");
-    circle.setAttribute("fill", "none");
-    circle.setAttribute("stroke", "#3498db");
-    circle.setAttribute("stroke-width", "5");
-    circle.setAttribute("stroke-linecap", "round");
-    circle.setAttribute("stroke-dasharray", "80, 200");
-    circle.setAttribute("stroke-dashoffset", "0");
-
-    const animateTransform = document.createElementNS(
-      svgNS,
-      "animateTransform"
-    );
-
-    animateTransform.setAttribute("attributeName", "transform");
-    animateTransform.setAttribute("type", "rotate");
-    animateTransform.setAttribute("from", "0 25 25");
-    animateTransform.setAttribute("to", "360 25 25");
-    animateTransform.setAttribute("dur", "1s");
-    animateTransform.setAttribute("repeatCount", "indefinite");
-
-    circle.appendChild(animateTransform);
-    svg.appendChild(circle);
-    div.appendChild(svg);
-
-    return div;
-  };
-
-  /* =========================================
-     PREVIOUS / NEXT BUTTONS
-     ========================================= */
-
-  function createButtonWithImage(text, url, isPrevious, hide) {
-    const buttonContainer = document.createElement("a");
-    const button = document.createElement("div");
-    const arrow = document.createElement("div");
-
-    buttonContainer.classList.add("button_container");
-
-    if (isPrevious) {
-      buttonContainer.classList.add("prev");
-      buttonContainer.setAttribute("tabindex", "1");
-
-      if (!hide) {
-        buttonContainer.setAttribute(
-          "aria-label",
-          "Link To Previous Story"
+        document.body.classList.add(
+            "show-custom-mini-nav"
         );
-      }
 
-      if (url) {
-        let touchstartX = 0;
-        let touchstartY = 0;
-        let touchendX = 0;
-        let touchendY = 0;
-
-        const minSwipeDistance = 75;
-        const maxVerticalDistance = 100;
-
-        // Previous story swipe intentionally disabled.
-      }
-    } else {
-      buttonContainer.classList.add("next");
-      buttonContainer.setAttribute("tabindex", "2");
-
-      if (!hide) {
-        buttonContainer.setAttribute(
-          "aria-label",
-          "Link To Next Story"
+        document.body.classList.remove(
+            "scroll-up"
         );
-      }
 
-      if (url) {
-        let touchstartX = 0;
-        let touchstartY = 0;
-        let touchendX = 0;
-        let touchendY = 0;
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "true"
+        );
 
-        const minSwipeDistance = 75;
-        const maxVerticalDistance = 100;
+        contentsPanel.removeAttribute("inert");
 
-        document.body.addEventListener("touchstart", (e) => {
-          touchstartX = e.changedTouches[0].screenX;
-          touchstartY = e.changedTouches[0].screenY;
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "false"
+        );
+
+        requestAnimationFrame(() => {
+
+            initialiseVisibleCarousel();
+
+            contentsPanel.querySelector(
+                ".ucl-contents-close"
+            )?.focus({ preventScroll: true });
+
         });
 
-        document.body.addEventListener("touchend", (e) => {
-          touchendX = e.changedTouches[0].screenX;
-          touchendY = e.changedTouches[0].screenY;
-
-          let horizontalDistance = touchstartX - touchendX;
-
-          let verticalDistance = Math.abs(
-            touchendY - touchstartY
-          );
-
-          if (
-            !e.target.closest(".Theme-RelatedStories") &&
-            horizontalDistance > minSwipeDistance &&
-            verticalDistance < maxVerticalDistance
-          ) {
-            window.location.href = url;
-          }
-
-          touchstartX = 0;
-          touchstartY = 0;
-          touchendX = 0;
-          touchendY = 0;
-        });
-      }
     }
 
-    if (hide) {
-      buttonContainer.classList.add("hide");
-      buttonContainer.setAttribute("tabindex", "-1");
-    }
+    /* =========================================
+       CLOSE CONTENTS PANEL
+       ========================================= */
 
-    button.classList.add("button");
-    arrow.classList.add("arrow");
+    function closeContents(restoreFocus = false) {
 
-    arrow.innerHTML = isPrevious ? "&#8592;" : "&#8594;";
+        if (!contentsPanel) return;
 
-    button.textContent =
-      text &&
-      text.replace(
-        /\b(\w)(\w*)/g,
-        function (_, firstLetter, restOfString) {
-          return (
-            firstLetter.toUpperCase() +
-            restOfString.toLowerCase()
-          );
-        }
-      );
+        panelOpen = false;
 
-    buttonContainer.appendChild(button);
-    buttonContainer.appendChild(arrow);
-
-    if (url) {
-      buttonContainer.setAttribute("href", url);
-    }
-
-    return buttonContainer;
-  }
-
-  /* =========================================
-     CUSTOM DIGITAL EDITION NAVIGATION
-     ========================================= */
-
-  function renderCustomNavigation(links) {
-    console.log("completed list", links);
-
-    const currentIndex = links.findIndex(
-      (link) => link.current
-    );
-
-    document.body.classList.add("custom-nav-hidden");
-
-    const navContainer = document.createElement("div");
-    navContainer.classList.add("nav_container");
-
-    const prevUrl =
-      currentIndex > 0
-        ? links[currentIndex - 1].href
-        : null;
-
-    const prevText =
-      currentIndex > 0 ? "Previous" : null;
-
-    const prevButton = createButtonWithImage(
-      prevText,
-      prevUrl,
-      true,
-      currentIndex <= 0
-    );
-
-    navContainer.appendChild(prevButton);
-
-    const middleLogoContainer =
-      document.createElement("div");
-
-    const middleLogo =
-      document.createElement("img");
-
-    const contentsLabel =
-      document.createElement("p");
-
-    contentsLabel.classList.add("contents-label");
-    contentsLabel.innerText = "Contents";
-
-    middleLogo.setAttribute("src", logoUrl);
-    middleLogo.classList.add("edition-logo");
-
-    middleLogoContainer.classList.add("button_container");
-    middleLogoContainer.classList.add("contents");
-
-    middleLogoContainer.appendChild(middleLogo);
-    middleLogoContainer.appendChild(contentsLabel);
-
-    navContainer.appendChild(middleLogoContainer);
-
-    middleLogoContainer.addEventListener("click", () => {
-      document.body.classList.add("show-custom-mini-nav");
-
-      const miniNavCurrentLink = document.querySelector(
-        ".show-custom-mini-nav .current-link"
-      );
-
-      if (miniNavCurrentLink) {
-        miniNavCurrentLink.scrollIntoView({
-          block: "start",
-        });
-      }
-
-      document.body.classList.remove("scroll-up");
-    });
-
-    const nextUrl =
-      currentIndex < links.length - 1
-        ? links[currentIndex + 1].href
-        : null;
-
-    const nextText =
-      currentIndex < links.length - 1
-        ? "Next"
-        : null;
-
-    const nextButton = createButtonWithImage(
-      nextText,
-      nextUrl,
-      false,
-      currentIndex === links.length - 1
-    );
-
-    navContainer.appendChild(nextButton);
-
-    document.body.appendChild(navContainer);
-
-    /* Custom navigation box */
-
-    const customMiniNavContainer =
-      document.createElement("div");
-
-    customMiniNavContainer.classList.add(
-      "custom-min-nav-container"
-    );
-
-    const innerLogoAnchor =
-      document.createElement("a");
-
-    innerLogoAnchor.setAttribute("href", links[0].href);
-
-    const innerLogoContainer =
-      document.createElement("div");
-
-    const innerLogo =
-      document.createElement("img");
-
-    innerLogo.setAttribute("src", logoUrlInner);
-    innerLogo.classList.add("edition-logo-inner");
-
-    innerLogoContainer.classList.add(
-      "inner-logo-container"
-    );
-
-    innerLogoContainer.appendChild(innerLogo);
-    innerLogoAnchor.appendChild(innerLogoContainer);
-
-    customMiniNavContainer.appendChild(innerLogoAnchor);
-
-    const spinner = createSpinner();
-
-    customMiniNavContainer.appendChild(spinner);
-
-    customMiniNavContainer.addEventListener(
-      "click",
-      () => {
-        document.body.classList.remove("scroll-up");
-      }
-    );
-
-    document.body.appendChild(customMiniNavContainer);
-
-    document.body.addEventListener(
-      "click",
-      function (event) {
-        function hasClassInParents(element, className) {
-          while (element) {
-            if (
-              element.classList &&
-              element.classList.contains(className)
-            ) {
-              return true;
-            }
-
-            element = element.parentElement;
-          }
-
-          return false;
-        }
-
-        const isCustomNavContainer = hasClassInParents(
-          event.target,
-          "custom-min-nav-container"
+        document.body.classList.remove(
+            "show-custom-mini-nav",
+            "tab_options",
+            "tab_container"
         );
 
-        const isButtonContainer = hasClassInParents(
-          event.target,
-          "button_container"
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "false"
         );
 
-        if (
-          !isCustomNavContainer &&
-          !isButtonContainer &&
-          !event.target.closest(".Theme-RelatedStories")
+        if (restoreFocus) {
+
+            document.body.classList.remove(
+                "custom-nav-hidden"
+            );
+
+            contentsButton.focus({
+                preventScroll: true
+            });
+
+        } else if (
+            contentsPanel.contains(document.activeElement)
         ) {
-          document.body.classList.remove(
-            "show-custom-mini-nav"
-          );
 
-          document.body.classList.remove("tab_container");
-          document.body.classList.remove("tab_options");
+            document.activeElement.blur();
+
         }
-      }
-    );
-  }
 
-  /* =========================================
-     SCROLL BEHAVIOUR
-     ========================================= */
+        contentsPanel.setAttribute(
+            "inert",
+            ""
+        );
 
-  let lastScrollTop = 0;
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "true"
+        );
 
-  window.addEventListener(
-    "scroll",
-    () => {
-      const currentScrollTop =
-        window.pageYOffset ||
-        document.documentElement.scrollTop;
+    }
 
-      if (currentScrollTop > lastScrollTop) {
-        if (currentScrollTop > 150) {
-          document.body.classList.add("custom-nav-hidden");
+    /* =========================================
+       RENDER BOTTOM NAVIGATION
+       ========================================= */
 
-          document.body.classList.remove(
-            "show-custom-mini-nav"
-          );
+    function renderCustomNavigation(links) {
 
-          document.body.classList.remove("tab_container");
-          document.body.classList.remove("tab_options");
-        }
-      } else if (currentScrollTop + 20 < lastScrollTop) {
-        document.body.classList.remove("custom-nav-hidden");
-        document.body.classList.add("scroll-up");
-      }
+        document.body.classList.add(
+            "custom-nav-hidden"
+        );
 
-      lastScrollTop =
-        currentScrollTop <= 0 ? 0 : currentScrollTop;
-    },
-    false
-  );
+        const navContainer =
+            document.createElement("nav");
 
-  /* =========================================
-     INITIALISE RELATED STORIES
-     ========================================= */
+        navContainer.className = "nav_container";
 
-  document.addEventListener("DOMContentLoaded", () => {
-    const maxAttempts = 50;
-    let attempts = 0;
+        navContainer.setAttribute(
+            "aria-label",
+            "Magazine navigation"
+        );
 
-    const pollForElement = async () => {
+        /* Previous article */
 
-      /* =====================================
-         UPDATED SELECTOR 1
-         Supports old and new Shorthand markup
-         ===================================== */
+        const prevUrl =
+            currentPageIndex > 0
+                ? links[currentPageIndex - 1].href
+                : null;
 
-      const list = document.querySelectorAll(
-        ".Theme-RelatedStoriesSection:not(.sh-more) ul[data-related-stories-list='true'], " +
-        ".Theme-RelatedStoriesSection:not(.sh-more) .related-stories-list ul"
-      );
+        const prevButton =
+            createNavigationButton(
+                "Previous",
+                prevUrl,
+                true
+            );
 
-      if ((list && list.length) || attempts >= maxAttempts) {
-        console.log("polling", attempts, list);
+        navContainer.appendChild(prevButton);
 
-        clearInterval(pollingInterval);
+        /* Central Contents button */
 
-        if (list && list.length) {
-          const linksNew = await extractLinks(
-            list[list.length - 1]
-          );
+        contentsButton =
+            document.createElement("button");
 
-          renderCustomNavigation(linksNew);
+        contentsButton.type = "button";
 
-          initializeCarousel(list[list.length - 1]);
+        contentsButton.classList.add(
+            "button_container",
+            "contents"
+        );
 
-          (function () {
-            function startPollingCarousel() {
-              let poller = setInterval(() => {
+        contentsButton.setAttribute(
+            "aria-label",
+            "Open magazine contents"
+        );
 
-                /* =============================
-                   UPDATED SELECTOR 2
-                   Supports old and new markup
-                   ============================= */
+        contentsButton.setAttribute(
+            "aria-expanded",
+            "false"
+        );
 
-                const relatedStoryCarousel =
-                  document.querySelectorAll(
-                    ".Theme-RelatedStoriesSection:not(.sh-more) ul[data-related-stories-list='true'] li, " +
-                    ".Theme-RelatedStoriesSection:not(.sh-more) .related-stories-list ul li"
-                  );
+        contentsButton.setAttribute(
+            "aria-controls",
+            "ucl-contents-panel"
+        );
 
-                const navContainer =
-                  document.querySelector(
-                    ".custom-min-nav-container"
-                  );
+        const middleLogo =
+            document.createElement("img");
 
-                console.log(
-                  relatedStoryCarousel,
-                  navContainer
+        middleLogo.src = logoUrl;
+        middleLogo.className = "edition-logo";
+        middleLogo.alt = "";
+
+        const contentsLabel =
+            document.createElement("span");
+
+        contentsLabel.className = "contents-label";
+        contentsLabel.textContent = "Contents";
+
+        contentsButton.appendChild(middleLogo);
+        contentsButton.appendChild(contentsLabel);
+
+        contentsButton.addEventListener(
+            "click",
+            openContents
+        );
+
+        navContainer.appendChild(contentsButton);
+
+        /* Next article */
+
+        const nextUrl =
+            currentPageIndex >= 0 &&
+            currentPageIndex < links.length - 1
+                ? links[currentPageIndex + 1].href
+                : null;
+
+        const nextButton =
+            createNavigationButton(
+                "Next",
+                nextUrl,
+                false
+            );
+
+        navContainer.appendChild(nextButton);
+
+        document.body.appendChild(navContainer);
+
+        // Whole-page swipe navigation intentionally disabled.
+
+    }
+
+    /* =========================================
+       CREATE CONTENTS PANEL
+       ========================================= */
+
+    function renderContentsPanel(links, list) {
+
+        contentsPanel =
+            document.createElement("div");
+
+        contentsPanel.className =
+            "custom-min-nav-container";
+
+        contentsPanel.id =
+            "ucl-contents-panel";
+
+        contentsPanel.setAttribute(
+            "role",
+            "region"
+        );
+
+        contentsPanel.setAttribute(
+            "aria-label",
+            "Magazine contents"
+        );
+
+        contentsPanel.setAttribute(
+            "aria-hidden",
+            "true"
+        );
+
+        contentsPanel.setAttribute("inert", "");
+
+        /* =====================================
+           HEADER — UCL LOGO
+           ===================================== */
+
+        const header =
+            document.createElement("div");
+
+        header.className = "inner-logo-container";
+
+        const logoAnchor =
+            document.createElement("a");
+
+        logoAnchor.href = links[0].href;
+
+        logoAnchor.setAttribute(
+            "aria-label",
+            "Magazine cover"
+        );
+
+        /* UCL header logo */
+
+        const innerLogo =
+            document.createElement("img");
+
+        innerLogo.className = "edition-logo-inner";
+        innerLogo.src = "https://harpn.s3-eu-west-2.amazonaws.com/ucl/ucl-new.png";
+        innerLogo.alt = "UCL";
+
+        logoAnchor.appendChild(innerLogo);
+
+        /* Additional heading retained but hidden by CSS */
+
+        const heading =
+            document.createElement("div");
+
+        heading.className = "ucl-contents-panel-heading";
+        heading.textContent = "Contents";
+
+        /* Close button */
+
+        const closeButton =
+            document.createElement("button");
+
+        closeButton.type = "button";
+        closeButton.className = "ucl-contents-close";
+        closeButton.textContent = "×";
+
+        closeButton.setAttribute(
+            "aria-label",
+            "Close contents"
+        );
+
+        closeButton.addEventListener(
+            "click",
+            () => closeContents(true)
+        );
+
+        header.appendChild(logoAnchor);
+        header.appendChild(heading);
+        header.appendChild(closeButton);
+
+        contentsPanel.appendChild(header);
+
+        /* =====================================
+           CAROUSEL STRUCTURE
+           ===================================== */
+
+        const section =
+            document.createElement("div");
+
+        section.classList.add(
+            "Theme-RelatedStoriesSection",
+            "ucl-contents-section"
+        );
+
+        const layer =
+            document.createElement("div");
+
+        layer.classList.add(
+            "Theme-RelatedStories",
+            "Theme-RelatedStories--Title"
+        );
+
+        const host =
+            document.createElement("div");
+
+        host.className = "related-stories-list";
+
+        /* Desktop and mobile copies */
+
+        const desktopList = list.cloneNode(true);
+        const mobileList = list.cloneNode(true);
+
+        prepareCards(desktopList, links);
+        prepareCards(mobileList, links);
+
+        createGliderMarkup(host, desktopList);
+        createSplideMarkup(host, mobileList);
+
+        layer.appendChild(host);
+        section.appendChild(layer);
+
+        contentsPanel.appendChild(section);
+
+        document.body.appendChild(contentsPanel);
+
+    }
+
+    /* =========================================
+       PREPARE ARTICLE CARDS
+       ========================================= */
+
+    function prepareCards(list, links) {
+
+        list.removeAttribute("id");
+        list.removeAttribute("style");
+
+        list.querySelectorAll("[id]").forEach(
+            element => element.removeAttribute("id")
+        );
+
+        list.querySelectorAll("li").forEach(
+            item => {
+
+                item.removeAttribute("style");
+
+            }
+        );
+
+        const cards = list.querySelectorAll(
+            "a.related-story-card"
+        );
+
+        cards.forEach(card => {
+
+            card.removeAttribute("tabindex");
+
+            const link = links.find(item =>
+                normaliseUrl(item.href) ===
+                normaliseUrl(card.href)
+            );
+
+            if (link?.current) {
+
+                card.classList.add("current-link");
+
+                card.setAttribute(
+                    "aria-current",
+                    "page"
                 );
 
-                if (
-                  relatedStoryCarousel &&
-                  relatedStoryCarousel.length > 3 &&
-                  navContainer
-                ) {
-                  clearInterval(poller);
-
-                  const relatedStoryCarousel2 =
-                    document.querySelectorAll(
-                      ".Theme-RelatedStoriesSection:not(.sh-more)"
-                    );
-
-                  navContainer
-                    .querySelector(".spinnerSVG")
-                    .remove();
-
-                  navContainer.appendChild(
-                    relatedStoryCarousel2[
-                      relatedStoryCarousel2.length - 1
-                    ]
-                  );
-                }
-              }, 150);
-
-              setTimeout(() => {
-                clearInterval(poller);
-              }, 10000);
             }
 
-            startPollingCarousel();
+            card.querySelectorAll("img").forEach(
+                img => {
 
-            /* =================================
-               ACCESSIBILITY
-               ================================= */
+                    img.loading = "eager";
 
-            document.addEventListener("keydown", (e) => {
-              if (e.key === "Tab") {
-                setTimeout(() => {
-                  console.log(
-                    "Tabbed",
-                    document.activeElement,
-                    document.activeElement.closest(
-                      ".custom-min-nav-container"
-                    )
-                  );
+                }
+            );
 
-                  if (
-                    document.activeElement.closest(
-                      ".custom-min-nav-container"
-                    )
-                  ) {
-                    document.body.classList.add(
-                      "tab_options"
-                    );
+        });
 
-                    document.body.classList.remove(
-                      "tab_container"
-                    );
-                  } else if (
-                    document.activeElement.classList.contains(
-                      "button_container"
-                    )
-                  ) {
-                    document.body.classList.add(
-                      "tab_container"
-                    );
-
-                    document.body.classList.remove(
-                      "tab_options"
-                    );
-                  } else {
-                    document.body.classList.remove(
-                      "tab_container",
-                      "tab_options"
-                    );
-                  }
-                }, 0);
-              }
-            });
-          })();
-        }
-      }
-
-      attempts++;
-    };
+    }
 
     /* =========================================
-       SPLIDE CAROUSEL
+       GLIDER MARKUP — DESKTOP
        ========================================= */
 
-    const initializeCarousel = (list) => {
-      const clonedSlides = list.cloneNode(true);
-      const parent = list.parentNode;
+    function createGliderMarkup(parent, list) {
 
-      initializeCarousel2(parent, clonedSlides);
+        const container =
+            document.createElement("div");
 
-      const slides = list.querySelectorAll("li");
+        container.className = "glider-contain";
 
-      slides.forEach(function (slide) {
-        slide.classList.add("splide__slide");
-      });
+        list.className = "glider";
 
-      const splideContainer =
-        document.createElement("div");
+        const prevArrow =
+            document.createElement("button");
 
-      splideContainer.classList.add("splide");
+        prevArrow.type = "button";
+        prevArrow.className = "glider-prev";
+        prevArrow.textContent = "«";
 
-      const track =
-        document.createElement("div");
+        prevArrow.setAttribute(
+            "aria-label",
+            "Previous contents slide"
+        );
 
-      track.classList.add("splide__track");
+        const nextArrow =
+            document.createElement("button");
 
-      list.classList.add("splide__list");
+        nextArrow.type = "button";
+        nextArrow.className = "glider-next";
+        nextArrow.textContent = "»";
 
-      parent.insertBefore(splideContainer, list);
+        nextArrow.setAttribute(
+            "aria-label",
+            "Next contents slide"
+        );
 
-      splideContainer.appendChild(track);
-      track.appendChild(list);
+        const dots =
+            document.createElement("div");
 
-      console.log("Current Page Index", currentPageIndex);
+        dots.className = "dots";
 
-      new Splide(splideContainer, {
-        type: "loop",
-        perPage: 1,
-        perMove: 1,
-        gap: "1rem",
-        pagination: true,
-        arrows: true,
-        start: currentPageIndex,
-      }).mount();
-    };
+        container.appendChild(list);
+        container.appendChild(prevArrow);
+        container.appendChild(nextArrow);
+        container.appendChild(dots);
+
+        parent.appendChild(container);
+
+    }
 
     /* =========================================
-       GLIDER CAROUSEL
+       SPLIDE MARKUP — MOBILE
        ========================================= */
 
-    const initializeCarousel2 = (parent, list) => {
-      const gliderContain =
-        document.createElement("div");
+    function createSplideMarkup(parent, list) {
 
-      gliderContain.classList.add("glider-contain");
+        const container =
+            document.createElement("div");
 
-      list.classList.add("glider");
+        container.className = "splide";
 
-      gliderContain.appendChild(list);
-      parent.appendChild(gliderContain);
+        container.setAttribute(
+            "aria-label",
+            "Magazine articles"
+        );
 
-      /* Previous arrow */
+        const track =
+            document.createElement("div");
 
-      const prevArrow =
-        document.createElement("button");
+        track.className = "splide__track";
 
-      prevArrow.setAttribute("aria-label", "Previous");
-      prevArrow.classList.add("glider-prev");
-      prevArrow.textContent = "«";
+        list.className = "splide__list";
 
-      /* Next arrow */
+        list.querySelectorAll("li").forEach(
+            slide => {
 
-      const nextArrow =
-        document.createElement("button");
+                slide.classList.add(
+                    "splide__slide"
+                );
 
-      nextArrow.setAttribute("aria-label", "Next");
-      nextArrow.classList.add("glider-next");
-      nextArrow.textContent = "»";
+            }
+        );
 
-      /* Pagination */
+        track.appendChild(list);
+        container.appendChild(track);
 
-      const dots =
-        document.createElement("div");
+        parent.appendChild(container);
 
-      dots.classList.add("dots");
-      dots.setAttribute("role", "tablist");
+    }
 
-      gliderContain.appendChild(prevArrow);
-      gliderContain.appendChild(nextArrow);
-      gliderContain.appendChild(dots);
+    /* =========================================
+       INITIALISE VISIBLE CAROUSEL
+       ========================================= */
 
-      const links = list.querySelectorAll("li a");
+    function initialiseVisibleCarousel() {
 
-      links.forEach((element, i) => {
-        element.setAttribute("tabindex", i + 4);
-      });
+        if (!contentsPanel || !panelOpen) return;
 
-      /* Initialise Glider */
+        const startIndex = Math.max(
+            0,
+            currentPageIndex
+        );
 
-      new Glider(list, {
-        slidesToShow: "auto",
-        type: "carousel",
-        slidesToScroll: 1,
-        itemWidth: 250,
-        draggable: true,
+        const reducedMotion = window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+        ).matches;
 
-        arrows: {
-          prev: prevArrow,
-          next: nextArrow,
-        },
+        /* Desktop */
 
-        dots: dots,
-        scrollLock: true,
-        scrollLockDelay: 150,
-        startAt: currentPageIndex,
-        gap: 92,
-        dragVelocity: 1,
-        duration: 0.5,
-      });
+        if (desktopMedia.matches) {
 
-      function checkDotsVisibility() {
-        const dotsContainer =
-          document.querySelector(".glider-dots");
+            const container =
+                contentsPanel.querySelector(
+                    ".glider-contain"
+                );
 
-        if (dotsContainer) {
-          dotsContainer.style.display =
-            dotsContainer.children.length <= 1
-              ? "none"
-              : "";
+            const list =
+                container.querySelector(".glider");
+
+            if (typeof Glider !== "function") {
+
+                console.warn("Glider is not loaded");
+                return;
+
+            }
+
+            if (!gliderInstance) {
+
+                gliderInstance = new Glider(list, {
+
+                    slidesToShow: 2,
+                    slidesToScroll: 1,
+                    draggable: true,
+
+                    arrows: {
+                        prev: container.querySelector(
+                            ".glider-prev"
+                        ),
+                        next: container.querySelector(
+                            ".glider-next"
+                        )
+                    },
+
+                    dots: container.querySelector(
+                        ".dots"
+                    ),
+
+                    scrollLock: true,
+                    scrollLockDelay: 150,
+                    dragVelocity: 1,
+                    duration: reducedMotion ? 0 : 0.5
+
+                });
+
+            } else {
+
+                gliderInstance.refresh(true);
+
+            }
+
+            gliderInstance.scrollItem(startIndex);
+
+        } else {
+
+            /* Mobile */
+
+            const container =
+                contentsPanel.querySelector(".splide");
+
+            if (typeof Splide !== "function") {
+
+                console.warn("Splide is not loaded");
+                return;
+
+            }
+
+            if (!splideInstance) {
+
+                splideInstance = new Splide(
+                    container,
+                    {
+
+                        type: "slide",
+                        rewind: true,
+
+                        perPage: 1,
+                        perMove: 1,
+
+                        gap: "12px",
+
+                        pagination: true,
+                        arrows: false,
+
+                        start: startIndex,
+
+                        speed: reducedMotion ? 0 : 450,
+                        drag: true,
+
+                        reducedMotion: {
+                            speed: 0,
+                            rewindSpeed: 0
+                        }
+
+                    }
+                );
+
+                splideInstance.mount();
+
+            } else {
+
+                splideInstance.refresh();
+                splideInstance.go(startIndex);
+
+            }
+
         }
-      }
 
-      /* Debouncer */
+    }
 
-      function debounce(func, wait, immediate) {
+    /* =========================================
+       REFRESH ON RESPONSIVE BREAKPOINT CHANGE
+       ========================================= */
+
+    desktopMedia.addEventListener(
+        "change",
+        () => {
+
+            if (panelOpen) {
+
+                requestAnimationFrame(
+                    initialiseVisibleCarousel
+                );
+
+            }
+
+        }
+    );
+
+    /* =========================================
+       ARTICLE SWIPE NAVIGATION
+       ========================================= */
+
+    /* =========================================
+       SHOW / HIDE NAVIGATION ON SCROLL
+       ========================================= */
+
+    function initialiseScrollNavigation() {
+
+        let lastScrollTop = Math.max(
+            0,
+            window.scrollY
+        );
+
+        let ticking = false;
+
+        const scrollThreshold = 5;
+
+        window.addEventListener(
+            "scroll",
+            () => {
+
+                if (ticking) return;
+
+                ticking = true;
+
+                requestAnimationFrame(() => {
+
+                    const currentScrollTop =
+                        Math.max(
+                            0,
+                            window.scrollY
+                        );
+
+                    const difference =
+                        currentScrollTop -
+                        lastScrollTop;
+
+                    if (
+                        Math.abs(difference) <
+                        scrollThreshold
+                    ) {
+
+                        ticking = false;
+                        return;
+
+                    }
+
+                    if (
+                        difference > 0 &&
+                        currentScrollTop > 150
+                    ) {
+
+                        /* Scrolling down */
+
+                        document.body.classList.add(
+                            "custom-nav-hidden"
+                        );
+
+                        document.body.classList.remove(
+                            "scroll-up"
+                        );
+
+                        if (panelOpen) {
+
+                            closeContents();
+
+                        }
+
+                    } else if (difference < 0) {
+
+                        /* Scrolling up */
+
+                        document.body.classList.remove(
+                            "custom-nav-hidden"
+                        );
+
+                        document.body.classList.add(
+                            "scroll-up"
+                        );
+
+                    }
+
+                    lastScrollTop = currentScrollTop;
+
+                    ticking = false;
+
+                });
+
+            },
+            { passive: true }
+        );
+
+    }
+
+    /* =========================================
+       CLOSE CONTENTS WHEN CLICKING OUTSIDE
+       ========================================= */
+
+    document.addEventListener(
+        "click",
+        event => {
+
+            if (!panelOpen) return;
+
+            if (
+                event.target.closest(
+                    ".custom-min-nav-container"
+                )
+            ) return;
+
+            if (
+                event.target.closest(
+                    ".nav_container"
+                )
+            ) return;
+
+            closeContents();
+
+        }
+    );
+
+    /* =========================================
+       KEYBOARD ACCESSIBILITY
+       ========================================= */
+
+    document.addEventListener(
+        "keydown",
+        event => {
+
+            if (
+                event.key === "Escape" &&
+                panelOpen
+            ) {
+
+                closeContents(true);
+
+            }
+
+        }
+    );
+
+    document.addEventListener(
+        "focusin",
+        event => {
+
+            if (
+                event.target.closest(
+                    ".nav_container"
+                )
+            ) {
+
+                if (panelOpen) {
+
+                    closeContents();
+
+                }
+
+                document.body.classList.remove(
+                    "custom-nav-hidden"
+                );
+
+                document.body.classList.add(
+                    "scroll-up"
+                );
+
+            }
+
+        }
+    );
+
+    /* =========================================
+       WAIT FOR SHORTHAND RELATED STORIES
+       ========================================= */
+
+    function initContents() {
+        if (document.body.classList.contains("body-editor")) return;
+
+        let observer;
+        let poller;
         let timeout;
 
-        return function () {
-          const context = this;
-          const args = arguments;
+        function stopWatching() {
 
-          const later = function () {
-            timeout = null;
+            if (observer) observer.disconnect();
 
-            if (!immediate) {
-              func.apply(context, args);
+            clearInterval(poller);
+            clearTimeout(timeout);
+
+        }
+
+        function tryInitialise() {
+
+            if (initialised) return;
+
+            const section = getContentsSection();
+            const list = getContentsList(section);
+
+            if (!section || !list) return;
+
+            const links = extractLinks(list);
+
+            if (
+                links.length < 3 ||
+                links.some(link => !link.label)
+            ) return;
+
+            initialised = true;
+
+            stopWatching();
+
+            /* Create navigation */
+
+            renderCustomNavigation(links);
+
+            /* Create expanded contents panel */
+
+            renderContentsPanel(links, list);
+
+            /* Hide original Related Stories */
+
+            section.style.setProperty(
+                "display",
+                "none",
+                "important"
+            );
+
+            /* Activate scroll behaviour */
+
+            initialiseScrollNavigation();
+
+            console.log(
+                "UCL Winter 26 contents populated:",
+                links.length,
+                "articles"
+            );
+
+        }
+
+        observer = new MutationObserver(
+            tryInitialise
+        );
+
+        observer.observe(document.body, {
+
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+
+            attributeFilter: ["href"]
+
+        });
+
+        poller = setInterval(
+            tryInitialise,
+            250
+        );
+
+        timeout = setTimeout(() => {
+
+            stopWatching();
+
+            if (!initialised) {
+
+                console.warn(
+                    "UCL navigation: " +
+                    "No populated Related Stories section found."
+                );
+
             }
-          };
 
-          const callNow = immediate && !timeout;
+        }, 30000);
 
-          clearTimeout(timeout);
+        tryInitialise();
 
-          timeout = setTimeout(later, wait);
-
-          if (callNow) {
-            func.apply(context, args);
-          }
-        };
-      }
-
-      const debouncedCheckDotsVisibility = debounce(
-        checkDotsVisibility,
-        250
-      );
-
-      window.addEventListener(
-        "resize",
-        debouncedCheckDotsVisibility
-      );
-
-      checkDotsVisibility();
-    };
+    }
 
     /* =========================================
-       START POLLING
+       START
        ========================================= */
 
-    const pollingInterval = setInterval(
-      pollForElement,
-      200
-    );
-  });
+    if (document.readyState === "loading") {
+
+        document.addEventListener(
+            "DOMContentLoaded",
+            initContents,
+            { once: true }
+        );
+
+    } else {
+
+        initContents();
+
+    }
+
 })();
