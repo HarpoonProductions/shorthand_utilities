@@ -23,9 +23,8 @@ h1 {
 }
 
 #StandardFooter,
-.PreviewFooter,
-.Theme-OverlayedCaption {
-    display: none;
+.PreviewFooter {
+  display: none;
 }
 
 .hide {
